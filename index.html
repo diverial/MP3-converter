@@ -36,13 +36,14 @@
       }
       button.primary:disabled { opacity: .5; cursor: default; }
       button.primary:not(:disabled):hover { background: #0369a1; }
-      #status { margin-top: 18px; font-size: 13px; color: #94a3b8; min-height: 20px; }
+      #status { margin-top: 18px; font-size: 13px; color: #94a3b8; min-height: 20px; line-height: 1.6; }
       #barWrap { display: none; margin-top: 12px; height: 8px; background: #0f172a; border-radius: 4px; overflow: hidden; }
       #bar { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #22d3ee); transition: width .15s; }
       .fileinfo { margin-top: 14px; font-size: 13px; color: #cbd5e1; }
       .fileinfo b { color: #f8fafc; }
       .err { color: #fca5a5; }
       .ok { color: #86efac; }
+      .warn { color: #fbbf24; }
       .footnote { margin-top: 20px; font-size: 11.5px; color: #64748b; line-height: 1.5; }
       #dlnote { display: none; margin-top: 16px; font-size: 12px; color: #fbbf24; background: rgba(251,191,36,.08);
         border: 1px solid rgba(251,191,36,.25); border-radius: 8px; padding: 10px 12px; line-height: 1.5; }
@@ -74,7 +75,7 @@
       <div id="barWrap"><div id="bar"></div></div>
       <div id="dlnote"><b>Note:</b> if nothing happens in this preview, download this HTML file and open it directly in your browser (Chrome or Edge). The conversion engine loads locally and works fully offline once opened as a file.</div>
 
-      <p class="footnote">Tip: after the preview appears above, use the download control on the canvas to save this page as an .html file and keep it as your personal converter.</p>
+      <p class="footnote">If fast decoding fails for an unusual codec, the tool automatically falls back to playback-capture mode, which supports any format your browser can play, but runs in real time.</p>
     </div>
 
     <script>
@@ -119,55 +120,115 @@
         statusEl.textContent = "Decoding audio from video...";
         statusEl.className = "";
         barWrap.style.display = "block";
+        let left, right, sampleRate;
         try {
           const buf = await currentFile.arrayBuffer();
           const ctx = new (window.AudioContext || window.webkitAudioContext)();
           const audio = await ctx.decodeAudioData(buf);
           const channels = Math.min(2, audio.numberOfChannels);
-          const sampleRate = audio.sampleRate;
-          const left = audio.getChannelData(0);
-          const right = channels > 1 ? audio.getChannelData(1) : left;
-
-          const kbps = parseInt(document.getElementById("bitrate").value, 10);
-          const enc = new lamejs.Mp3Encoder(channels, sampleRate, kbps);
-          const blockSize = 1152, mp3Data = [];
-          const total = Math.ceil(left.length / blockSize);
-
-          for (let i = 0; i < left.length; i += blockSize) {
-            const l = floatTo16(left.subarray(i, i + blockSize));
-            const r = floatTo16(right.subarray(i, i + blockSize));
-            const buf2 = channels === 2 ? enc.encodeBuffer(l, r) : enc.encodeBuffer(l);
-            if (buf2.length > 0) mp3Data.push(new Int8Array(buf2));
-            const pct = Math.round((Math.min(i + blockSize, left.length) / left.length) * 100);
-            bar.style.width = pct + "%";
-            statusEl.textContent = "Encoding MP3... " + pct + "%";
-            if (i % (blockSize * 200) === 0) await new Promise(r => setTimeout(r));
-          }
-          const end = enc.flush();
-          if (end.length > 0) mp3Data.push(new Int8Array(end));
+          sampleRate = audio.sampleRate;
+          left = audio.getChannelData(0);
+          right = channels > 1 ? audio.getChannelData(1) : left;
           ctx.close();
-
-          const blob = new Blob(mp3Data, { type: "audio/mpeg" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = currentFile.name.replace(/\.[^.]+$/, "") + ".mp3";
-          a.textContent = "";
-          statusEl.innerHTML = "";
-          statusEl.className = "ok";
-          statusEl.appendChild(document.createTextNode("Done. MP3 size: " + (blob.size / 1048576).toFixed(1) + " MB. "));
-          a.textContent = "Save " + a.download;
-          a.style.color = "#7dd3fc";
-          a.style.fontWeight = "600";
-          statusEl.appendChild(a);
-          a.addEventListener("click", () => setTimeout(() => URL.revokeObjectURL(url), 30000));
         } catch (err) {
-          statusEl.textContent = "Could not decode this file. The browser may not support its video codec. Try MP4/H.264 or WebM, or re-save the clip. (" + err.message + ")";
+          statusEl.textContent = "Fast decode not supported for this codec. Switching to playback-capture mode (runs in real time; you will not hear anything)...";
+          statusEl.className = "warn";
+          try {
+            const cap = await captureViaElement(currentFile);
+            left = cap.left; right = cap.right; sampleRate = cap.sampleRate;
+          } catch (err2) {
+            statusEl.textContent = "Could not decode this file. The browser cannot play its video or audio codec either. Try re-saving the clip as MP4/H.264. (" + err2.message + ")";
+            statusEl.className = "err";
+            barWrap.style.display = "none";
+            convertBtn.disabled = false;
+            return;
+          }
+        }
+        try {
+          await encodeAndSave(left, right, sampleRate);
+        } catch (err3) {
+          statusEl.textContent = "Encoding failed: " + err3.message;
           statusEl.className = "err";
         }
         barWrap.style.display = "none";
         convertBtn.disabled = false;
       });
+
+      async function captureViaElement(file) {
+        return new Promise((resolve, reject) => {
+          const v = document.createElement("video");
+          v.src = URL.createObjectURL(file);
+          v.preload = "auto";
+          v.playsInline = true;
+          v.onerror = () => { URL.revokeObjectURL(v.src); reject(new Error("the browser cannot play this file")); };
+          v.addEventListener("canplay", async () => {
+            try {
+              const ctx = new (window.AudioContext || window.webkitAudioContext)();
+              await ctx.resume();
+              const sr = ctx.sampleRate;
+              const src = ctx.createMediaElementSource(v);
+              const proc = ctx.createScriptProcessor(4096, 2, 2);
+              const sink = ctx.createGain(); sink.gain.value = 0;
+              src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
+              const chunksL = [], chunksR = [];
+              proc.onaudioprocess = e => {
+                chunksL.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+                chunksR.push(new Float32Array(e.inputBuffer.getChannelData(Math.min(1, e.inputBuffer.numberOfChannels - 1))));
+                const pct = v.duration && isFinite(v.duration) ? Math.round((v.currentTime / v.duration) * 100) : 0;
+                bar.style.width = pct + "%";
+                statusEl.textContent = "Capturing audio (real time)... " + pct + "%";
+              };
+              v.onended = () => {
+                setTimeout(async () => {
+                  try {
+                    proc.disconnect(); sink.disconnect();
+                    await ctx.close();
+                    let len = 0; chunksL.forEach(c => len += c.length);
+                    const L = new Float32Array(len), R = new Float32Array(len);
+                    let o = 0;
+                    for (let i = 0; i < chunksL.length; i++) { L.set(chunksL[i], o); R.set(chunksR[i], o); o += chunksL[i].length; }
+                    URL.revokeObjectURL(v.src);
+                    resolve({ left: L, right: R, sampleRate: sr });
+                  } catch (e) { reject(e); }
+                }, 500);
+              };
+              await v.play();
+            } catch (e) { reject(e); }
+          }, { once: true });
+        });
+      }
+
+      async function encodeAndSave(left, right, sampleRate) {
+        const channels = (right === left) ? 1 : 2;
+        const kbps = parseInt(document.getElementById("bitrate").value, 10);
+        const enc = new lamejs.Mp3Encoder(channels, sampleRate, kbps);
+        const blockSize = 1152, mp3Data = [];
+        for (let i = 0; i < left.length; i += blockSize) {
+          const l = floatTo16(left.subarray(i, i + blockSize));
+          const r = floatTo16(right.subarray(i, i + blockSize));
+          const buf2 = channels === 2 ? enc.encodeBuffer(l, r) : enc.encodeBuffer(l);
+          if (buf2.length > 0) mp3Data.push(new Int8Array(buf2));
+          const pct = Math.round((Math.min(i + blockSize, left.length) / left.length) * 100);
+          bar.style.width = pct + "%";
+          statusEl.textContent = "Encoding MP3... " + pct + "%";
+          if (i % (blockSize * 200) === 0) await new Promise(r => setTimeout(r));
+        }
+        const end = enc.flush();
+        if (end.length > 0) mp3Data.push(new Int8Array(end));
+        const blob = new Blob(mp3Data, { type: "audio/mpeg" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = currentFile.name.replace(/\.[^.]+$/, "") + ".mp3";
+        statusEl.innerHTML = "";
+        statusEl.className = "ok";
+        statusEl.appendChild(document.createTextNode("Done. MP3 size: " + (blob.size / 1048576).toFixed(1) + " MB. "));
+        a.textContent = "Save " + a.download;
+        a.style.color = "#7dd3fc";
+        a.style.fontWeight = "600";
+        statusEl.appendChild(a);
+        a.addEventListener("click", () => setTimeout(() => URL.revokeObjectURL(url), 30000));
+      }
 
       function floatTo16(input) {
         const out = new Int16Array(input.length);
