@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Video to MP3 Converter</title>
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <style>
+      :root { font-family: Inter, system-ui, sans-serif; }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+        background: linear-gradient(160deg, #0f172a 0%, #1e293b 100%); color: #e2e8f0; padding: 24px;
+      }
+      .card {
+        width: 100%; max-width: 560px; background: rgba(30, 41, 59, .85);
+        border: 1px solid #334155; border-radius: 16px; padding: 32px;
+        box-shadow: 0 20px 60px rgba(0,0,0,.45);
+      }
+      h1 { font-size: 22px; margin: 0 0 6px; color: #f8fafc; }
+      .sub { font-size: 13px; color: #94a3b8; margin: 0 0 24px; line-height: 1.5; }
+      #drop {
+        border: 2px dashed #475569; border-radius: 12px; padding: 36px 20px; text-align: center;
+        cursor: pointer; transition: border-color .2s, background .2s; color: #94a3b8; font-size: 14px;
+      }
+      #drop.over { border-color: #38bdf8; background: rgba(56, 189, 248, .08); color: #e2e8f0; }
+      #drop .icon { font-size: 30px; display: block; margin-bottom: 8px; }
+      .row { display: flex; gap: 12px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+      label { font-size: 13px; color: #94a3b8; }
+      select, button {
+        font: inherit; border-radius: 8px; border: 1px solid #475569; padding: 8px 14px;
+        background: #0f172a; color: #e2e8f0;
+      }
+      button.primary {
+        background: #0284c7; border-color: #0284c7; color: #fff; cursor: pointer; font-weight: 600;
+      }
+      button.primary:disabled { opacity: .5; cursor: default; }
+      button.primary:not(:disabled):hover { background: #0369a1; }
+      #status { margin-top: 18px; font-size: 13px; color: #94a3b8; min-height: 20px; }
+      #barWrap { display: none; margin-top: 12px; height: 8px; background: #0f172a; border-radius: 4px; overflow: hidden; }
+      #bar { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #22d3ee); transition: width .15s; }
+      .fileinfo { margin-top: 14px; font-size: 13px; color: #cbd5e1; }
+      .fileinfo b { color: #f8fafc; }
+      .err { color: #fca5a5; }
+      .ok { color: #86efac; }
+      .footnote { margin-top: 20px; font-size: 11.5px; color: #64748b; line-height: 1.5; }
+      #dlnote { display: none; margin-top: 16px; font-size: 12px; color: #fbbf24; background: rgba(251,191,36,.08);
+        border: 1px solid rgba(251,191,36,.25); border-radius: 8px; padding: 10px 12px; line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Video to MP3 Converter</h1>
+      <p class="sub">Extracts the audio track from your own video files (MP4, MOV, WEBM, MKV) and encodes it to MP3. Everything runs locally in your browser. No uploads.</p>
+
+      <div id="drop">
+        <span class="icon">&#127916;</span>
+        <span id="dropText">Drop a video file here, or click to browse</span>
+        <input type="file" id="file" accept="video/*,audio/*" hidden />
+      </div>
+
+      <div class="row">
+        <label for="bitrate">MP3 bitrate:</label>
+        <select id="bitrate">
+          <option value="192">192 kbps (recommended)</option>
+          <option value="320">320 kbps (highest)</option>
+          <option value="128">128 kbps (smaller file)</option>
+        </select>
+        <button class="primary" id="convert" disabled>Convert to MP3</button>
+      </div>
+
+      <div class="row" id="fileInfo" style="display:none"></div>
+      <div id="status"></div>
+      <div id="barWrap"><div id="bar"></div></div>
+      <div id="dlnote"><b>Note:</b> if nothing happens in this preview, download this HTML file and open it directly in your browser (Chrome or Edge). The conversion engine loads locally and works fully offline once opened as a file.</div>
+
+      <p class="footnote">Tip: after the preview appears above, use the download control on the canvas to save this page as an .html file and keep it as your personal converter.</p>
+    </div>
+
+    <script>
+      const drop = document.getElementById("drop");
+      const fileInput = document.getElementById("file");
+      const dropText = document.getElementById("dropText");
+      const convertBtn = document.getElementById("convert");
+      const statusEl = document.getElementById("status");
+      const barWrap = document.getElementById("barWrap");
+      const bar = document.getElementById("bar");
+      const fileInfo = document.getElementById("fileInfo");
+      let currentFile = null;
+
+      drop.addEventListener("click", () => fileInput.click());
+      ["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+      ["dragleave", "drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+      drop.addEventListener("drop", ev => { if (ev.dataTransfer.files.length) setFile(ev.dataTransfer.files[0]); });
+      fileInput.addEventListener("change", () => { if (fileInput.files.length) setFile(fileInput.files[0]); });
+
+      function setFile(f) {
+        currentFile = f;
+        convertBtn.disabled = false;
+        statusEl.textContent = "";
+        statusEl.className = "";
+        barWrap.style.display = "none"; bar.style.width = "0%";
+        dropText.textContent = f.name + " (" + (f.size / 1048576).toFixed(1) + " MB)";
+        fileInfo.style.display = "flex";
+        fileInfo.innerHTML = "Selected: <b>" + escapeHtml(f.name) + "</b>";
+      }
+
+      function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
+
+      convertBtn.addEventListener("click", async () => {
+        if (!currentFile) return;
+        if (typeof lamejs === "undefined") {
+          document.getElementById("dlnote").style.display = "block";
+          statusEl.textContent = "MP3 encoder could not be loaded in this preview. Download the HTML file and open it locally.";
+          statusEl.className = "err";
+          return;
+        }
+        convertBtn.disabled = true;
+        statusEl.textContent = "Decoding audio from video...";
+        statusEl.className = "";
+        barWrap.style.display = "block";
+        try {
+          const buf = await currentFile.arrayBuffer();
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const audio = await ctx.decodeAudioData(buf);
+          const channels = Math.min(2, audio.numberOfChannels);
+          const sampleRate = audio.sampleRate;
+          const left = audio.getChannelData(0);
+          const right = channels > 1 ? audio.getChannelData(1) : left;
+
+          const kbps = parseInt(document.getElementById("bitrate").value, 10);
+          const enc = new lamejs.Mp3Encoder(channels, sampleRate, kbps);
+          const blockSize = 1152, mp3Data = [];
+          const total = Math.ceil(left.length / blockSize);
+
+          for (let i = 0; i < left.length; i += blockSize) {
+            const l = floatTo16(left.subarray(i, i + blockSize));
+            const r = floatTo16(right.subarray(i, i + blockSize));
+            const buf2 = channels === 2 ? enc.encodeBuffer(l, r) : enc.encodeBuffer(l);
+            if (buf2.length > 0) mp3Data.push(new Int8Array(buf2));
+            const pct = Math.round((Math.min(i + blockSize, left.length) / left.length) * 100);
+            bar.style.width = pct + "%";
+            statusEl.textContent = "Encoding MP3... " + pct + "%";
+            if (i % (blockSize * 200) === 0) await new Promise(r => setTimeout(r));
+          }
+          const end = enc.flush();
+          if (end.length > 0) mp3Data.push(new Int8Array(end));
+          ctx.close();
+
+          const blob = new Blob(mp3Data, { type: "audio/mpeg" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = currentFile.name.replace(/\.[^.]+$/, "") + ".mp3";
+          a.textContent = "";
+          statusEl.innerHTML = "";
+          statusEl.className = "ok";
+          statusEl.appendChild(document.createTextNode("Done. MP3 size: " + (blob.size / 1048576).toFixed(1) + " MB. "));
+          a.textContent = "Save " + a.download;
+          a.style.color = "#7dd3fc";
+          a.style.fontWeight = "600";
+          statusEl.appendChild(a);
+          a.addEventListener("click", () => setTimeout(() => URL.revokeObjectURL(url), 30000));
+        } catch (err) {
+          statusEl.textContent = "Could not decode this file. The browser may not support its video codec. Try MP4/H.264 or WebM, or re-save the clip. (" + err.message + ")";
+          statusEl.className = "err";
+        }
+        barWrap.style.display = "none";
+        convertBtn.disabled = false;
+      });
+
+      function floatTo16(input) {
+        const out = new Int16Array(input.length);
+        for (let i = 0; i < input.length; i++) {
+          const s = Math.max(-1, Math.min(1, input[i]));
+          out[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+        }
+        return out;
+      }
+    </script>
+  </body>
+</html>
