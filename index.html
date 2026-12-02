@@ -5,89 +5,213 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Video to MP3 Converter</title>
     <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Archivo+Black&display=swap" rel="stylesheet" />
     <style>
-      :root { font-family: Inter, system-ui, sans-serif; }
-      * { box-sizing: border-box; }
+      * { box-sizing: border-box; margin: 0; }
       body {
-        margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-        background: linear-gradient(160deg, #0f172a 0%, #1e293b 100%); color: #e2e8f0; padding: 24px;
+        font-family: "Space Mono", "Courier New", monospace;
+        min-height: 100vh; display: flex; align-items: center; justify-content: center;
+        background: #eceae6; color: #111; padding: 20px;
       }
-      .card {
-        width: 100%; max-width: 560px; background: rgba(30, 41, 59, .85);
-        border: 1px solid #334155; border-radius: 16px; padding: 32px;
-        box-shadow: 0 20px 60px rgba(0,0,0,.45);
+      .device {
+        width: 100%; max-width: 620px; background: #fafaf8;
+        border: 1px solid #d8d5cf; border-radius: 28px; padding: 22px;
+        box-shadow: 0 24px 60px rgba(20, 18, 12, .18), 0 2px 0 #fff inset;
       }
-      h1 { font-size: 22px; margin: 0 0 6px; color: #f8fafc; }
-      .sub { font-size: 13px; color: #94a3b8; margin: 0 0 24px; line-height: 1.5; }
-      #drop {
-        border: 2px dashed #475569; border-radius: 12px; padding: 36px 20px; text-align: center;
-        cursor: pointer; transition: border-color .2s, background .2s; color: #94a3b8; font-size: 14px;
+
+      /* ===== SCREEN ===== */
+      .screen {
+        background: #0b0b0d; border-radius: 18px; padding: 18px 20px 20px; color: #f5f5f2;
+        box-shadow: inset 0 2px 12px rgba(0,0,0,.9);
       }
-      #drop.over { border-color: #38bdf8; background: rgba(56, 189, 248, .08); color: #e2e8f0; }
-      #drop .icon { font-size: 30px; display: block; margin-bottom: 8px; }
-      .row { display: flex; gap: 12px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
-      label { font-size: 13px; color: #94a3b8; }
-      select, button {
-        font: inherit; border-radius: 8px; border: 1px solid #475569; padding: 8px 14px;
-        background: #0f172a; color: #e2e8f0;
+      .sc-top { display: flex; justify-content: space-between; align-items: center;
+        font-size: 12px; letter-spacing: 2px; color: #9a9a94; text-transform: uppercase; }
+      .recdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+        background: #3a1210; margin-right: 8px; vertical-align: 1px; }
+      .recdot.on { background: #ff3b30; box-shadow: 0 0 8px #ff3b30; animation: blink 1.1s steps(2) infinite; }
+      .recdot.done { background: #30d158; box-shadow: 0 0 8px #30d158; }
+      @keyframes blink { 50% { opacity: .3; } }
+      #wave { display: block; width: 100%; height: 74px; margin-top: 14px; }
+      .meter { display: flex; gap: 3px; height: 10px; margin-top: 12px; }
+      .meter i { flex: 1; background: #242427; border-radius: 1px; }
+      .readout { margin-top: 14px; font-family: "Archivo Black", "Space Mono", monospace;
+        font-size: clamp(30px, 8vw, 44px); line-height: 1.02; letter-spacing: -1px; color: #fff;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sc-data { margin-top: 10px; font-size: 12px; letter-spacing: 1.5px; color: #9a9a94;
+        text-transform: uppercase; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+      #dlnote { display: none; margin-top: 12px; font-size: 12.5px; color: #fbbf24;
+        background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.25);
+        border-radius: 8px; padding: 8px 10px; line-height: 1.5; }
+
+      /* ===== UPLOAD ZONE ===== */
+      .upload {
+        margin-top: 18px; border: 2px solid #111; border-radius: 16px; padding: 30px 20px;
+        text-align: center; cursor: pointer; background: transparent; transition: all .15s; user-select: none;
       }
-      button.primary {
-        background: #0284c7; border-color: #0284c7; color: #fff; cursor: pointer; font-weight: 600;
+      .upload:hover, .upload.over { background: #111; color: #fafaf8; }
+      .upload:hover .up-sub, .upload.over .up-sub { color: #b9b9b2; }
+      .up-main { font-family: "Archivo Black", "Space Mono", monospace; font-size: clamp(22px, 5.5vw, 30px);
+        letter-spacing: -0.5px; text-transform: uppercase; }
+      .up-sub { margin-top: 8px; font-size: 12px; letter-spacing: 2.5px; color: #8a8781; text-transform: uppercase; transition: color .15s; }
+      .fileinfo-out { margin-top: 12px; font-size: 13px; letter-spacing: 1px; text-transform: uppercase;
+        color: #111; display: none; text-align: center; }
+
+      /* ===== CONTROLS ===== */
+      .controls { display: flex; align-items: center; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
+      .kbps { display: flex; gap: 6px; align-items: center; margin-right: auto; }
+      .kbps-label { font-size: 11px; letter-spacing: 2px; color: #8a8781; margin-right: 2px; }
+      .bit-btn {
+        font: inherit; font-size: 13px; letter-spacing: 1px; color: #111; cursor: pointer;
+        background: transparent; border: 1.5px solid #111; border-radius: 8px; padding: 8px 12px;
+        transition: all .12s;
       }
-      button.primary:disabled { opacity: .5; cursor: default; }
-      button.primary:not(:disabled):hover { background: #0369a1; }
-      #status { margin-top: 18px; font-size: 13px; color: #94a3b8; min-height: 20px; line-height: 1.6; }
-      #barWrap { display: none; margin-top: 12px; height: 8px; background: #0f172a; border-radius: 4px; overflow: hidden; }
-      #bar { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #22d3ee); transition: width .15s; }
-      .fileinfo { margin-top: 14px; font-size: 13px; color: #cbd5e1; }
-      .fileinfo b { color: #f8fafc; }
-      .err { color: #fca5a5; }
-      .ok { color: #86efac; }
-      .warn { color: #fbbf24; }
-      .footnote { margin-top: 20px; font-size: 11.5px; color: #64748b; line-height: 1.5; }
-      #dlnote { display: none; margin-top: 16px; font-size: 12px; color: #fbbf24; background: rgba(251,191,36,.08);
-        border: 1px solid rgba(251,191,36,.25); border-radius: 8px; padding: 10px 12px; line-height: 1.5; }
+      .bit-btn.active { background: #111; color: #fafaf8; }
+      .go {
+        font: inherit; cursor: pointer; border: none; width: 74px; height: 74px; border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, #ff6b61, #e0261b 60%, #b3160d 100%);
+        color: #fff; font-family: "Archivo Black", monospace; font-size: 15px; letter-spacing: 1px;
+        box-shadow: inset 0 2px 3px rgba(255,255,255,.45), 0 5px 0 #8f130b, 0 12px 24px rgba(224,38,27,.35);
+        transition: all .1s;
+      }
+      .go:active:not(:disabled) { transform: translateY(4px); box-shadow: inset 0 2px 3px rgba(255,255,255,.3), 0 1px 0 #8f130b, 0 4px 10px rgba(224,38,27,.3); }
+      .go:disabled { filter: grayscale(.85); opacity: .45; cursor: default; box-shadow: inset 0 2px 3px rgba(255,255,255,.2), 0 5px 0 #999, 0 8px 16px rgba(0,0,0,.12); }
+      .go.active-state { background: radial-gradient(circle at 35% 30%, #ff6b61, #ff3b30 60%, #d92c20 100%); box-shadow: inset 0 2px 3px rgba(255,255,255,.5), 0 5px 0 #8f130b, 0 0 26px rgba(255,59,48,.6); }
+
+      .footnote { margin-top: 16px; font-size: 11px; color: #a5a29c; line-height: 1.6; text-align: center; }
     </style>
   </head>
   <body>
-    <div class="card">
-      <h1>Video to MP3 Converter</h1>
-      <p class="sub">Extracts the audio track from your own video files (MP4, MOV, WEBM, MKV) and encodes it to MP3. Everything runs locally in your browser. No uploads.</p>
-
-      <div id="drop">
-        <span class="icon">&#127916;</span>
-        <span id="dropText">Drop a video file here, or click to browse</span>
-        <input type="file" id="file" accept="video/*,audio/*" hidden />
+    <div class="device">
+      <div class="screen">
+        <div class="sc-top">
+          <span><span class="recdot" id="recdot"></span><span id="scMode">STANDBY</span></span>
+          <span id="scKbps">192 KBPS</span>
+        </div>
+        <canvas id="wave" width="600" height="74"></canvas>
+        <div class="meter" id="meter" style="display:none"></div>
+        <div class="readout" id="readout">NO SIGNAL</div>
+        <div class="sc-data">
+          <span id="status">AWAITING INPUT</span>
+          <span id="fileInfo">&mdash;</span>
+        </div>
       </div>
-
-      <div class="row">
-        <label for="bitrate">MP3 bitrate:</label>
-        <select id="bitrate">
-          <option value="192">192 kbps (recommended)</option>
-          <option value="320">320 kbps (highest)</option>
-          <option value="128">128 kbps (smaller file)</option>
-        </select>
-        <button class="primary" id="convert" disabled>Convert to MP3</button>
-      </div>
-
-      <div class="row" id="fileInfo" style="display:none"></div>
-      <div id="status"></div>
-      <div id="barWrap"><div id="bar"></div></div>
       <div id="dlnote"><b>Note:</b> if nothing happens in this preview, download this HTML file and open it directly in your browser (Chrome or Edge). The conversion engine loads locally and works fully offline once opened as a file.</div>
 
-      <p class="footnote">If fast decoding fails for an unusual codec, the tool automatically falls back to playback-capture mode, which supports any format your browser can play, but runs in real time.</p>
+      <div class="upload" id="drop">
+        <div class="up-main" id="upMain">Click here to upload</div>
+        <div class="up-sub" id="upSub">MP4 &middot; MOV &middot; WEBM &middot; MKV &middot; LOCAL ONLY</div>
+        <input type="file" id="file" accept="video/*,audio/*" hidden />
+      </div>
+      <div class="fileinfo-out" id="fileInfoOut"></div>
+
+      <div class="controls">
+        <div class="kbps">
+          <span class="kbps-label">KBPS</span>
+          <button class="bit-btn" data-kbps="128">128</button>
+          <button class="bit-btn active" data-kbps="192">192</button>
+          <button class="bit-btn" data-kbps="320">320</button>
+        </div>
+        <button class="go" id="convert" disabled>MP3</button>
+      </div>
+
+      <p class="footnote">If fast decoding fails for an unusual codec, the unit switches automatically to playback-capture mode (real time, silent). Nothing leaves your device.</p>
     </div>
 
     <script>
       const drop = document.getElementById("drop");
       const fileInput = document.getElementById("file");
-      const dropText = document.getElementById("dropText");
       const convertBtn = document.getElementById("convert");
+      const readout = document.getElementById("readout");
       const statusEl = document.getElementById("status");
-      const barWrap = document.getElementById("barWrap");
-      const bar = document.getElementById("bar");
       const fileInfo = document.getElementById("fileInfo");
+      const scMode = document.getElementById("scMode");
+      const scKbps = document.getElementById("scKbps");
+      const recdot = document.getElementById("recdot");
+      const upMain = document.getElementById("upMain");
+      const upSub = document.getElementById("upSub");
+      const fileInfoOut = document.getElementById("fileInfoOut");
+      const wave = document.getElementById("wave");
+      const wctx = wave.getContext("2d");
       let currentFile = null;
+      let kbps = 192;
+
+      function fitCanvas() {
+        wave.width = wave.clientWidth * (window.devicePixelRatio || 1);
+        wave.height = 74 * (window.devicePixelRatio || 1);
+        drawScope([]);
+      }
+      window.addEventListener("resize", fitCanvas);
+
+      /* ---- waveform scope ---- */
+      let scopeData = [];
+      let waveColor = "#ff3b30";
+      function drawScope(data) {
+        const W = wave.width, H = wave.height, mid = H / 2;
+        wctx.clearRect(0, 0, W, H);
+        wctx.strokeStyle = "rgba(255,255,255,.07)";
+        wctx.beginPath(); wctx.moveTo(0, mid); wctx.lineTo(W, mid); wctx.stroke();
+        if (!data.length) return;
+        wctx.strokeStyle = waveColor;
+        wctx.lineWidth = Math.max(1.4, W / 420);
+        wctx.shadowColor = waveColor; wctx.shadowBlur = 8;
+        wctx.beginPath();
+        const step = W / data.length;
+        data.forEach((a, i) => {
+          const x = i * step, y = mid - a * mid * 0.92;
+          if (i === 0) wctx.moveTo(x, y); else wctx.lineTo(x, y);
+        });
+        wctx.stroke();
+        wctx.shadowBlur = 0;
+      }
+      function pushScope(amp) {
+        scopeData.push(Math.max(0.04, Math.min(1, amp)));
+        if (scopeData.length > 160) scopeData.shift();
+        drawScope(scopeData);
+      }
+
+      /* ---- progress meter: red -> yellow -> green ---- */
+      const meter = document.getElementById("meter");
+      const MSEGS = 36;
+      function buildMeter() {
+        meter.innerHTML = "";
+        for (let i = 0; i < MSEGS; i++) meter.appendChild(document.createElement("i"));
+      }
+      buildMeter();
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function progColor(pct) {
+        /* 0 = #ff3b30 red, .5 = #ffd60a yellow, 1 = #30d158 green */
+        if (pct <= 0.5) {
+          const t = pct / 0.5;
+          return "rgb(" + Math.round(lerp(255, 255, t)) + "," + Math.round(lerp(59, 214, t)) + "," + Math.round(lerp(48, 10, t)) + ")";
+        }
+        const t = (pct - 0.5) / 0.5;
+        return "rgb(" + Math.round(lerp(255, 48, t)) + "," + Math.round(lerp(214, 209, t)) + "," + Math.round(lerp(10, 88, t)) + ")";
+      }
+      function setMeter(pct) {
+        meter.style.display = "flex";
+        const on = Math.round((pct / 100) * MSEGS);
+        const col = progColor(pct / 100);
+        Array.from(meter.children).forEach((seg, i) => {
+          seg.style.background = i < on ? col : "#242427";
+          seg.style.boxShadow = i < on ? "0 0 5px " + col : "none";
+        });
+        waveColor = col;
+        drawScope(scopeData);
+      }
+      function clearMeter() {
+        meter.style.display = "none";
+        Array.from(meter.children).forEach(seg => { seg.style.background = "#242427"; seg.style.boxShadow = "none"; });
+        waveColor = "#ff3b30";
+      }
+
+      document.querySelectorAll(".bit-btn").forEach(b => b.addEventListener("click", () => {
+        document.querySelectorAll(".bit-btn").forEach(x => x.classList.remove("active"));
+        b.classList.add("active"); kbps = parseInt(b.dataset.kbps, 10);
+        scKbps.textContent = kbps + " KBPS";
+      }));
 
       drop.addEventListener("click", () => fileInput.click());
       ["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
@@ -95,31 +219,40 @@
       drop.addEventListener("drop", ev => { if (ev.dataTransfer.files.length) setFile(ev.dataTransfer.files[0]); });
       fileInput.addEventListener("change", () => { if (fileInput.files.length) setFile(fileInput.files[0]); });
 
+      function fmtTime(s) {
+        s = Math.max(0, Math.floor(s));
+        const m = Math.floor(s / 60), sec = s % 60;
+        return String(m).padStart(2, "0") + ":" + String(sec).padStart(2, "0");
+      }
+
       function setFile(f) {
         currentFile = f;
         convertBtn.disabled = false;
-        statusEl.textContent = "";
-        statusEl.className = "";
-        barWrap.style.display = "none"; bar.style.width = "0%";
-        dropText.textContent = f.name + " (" + (f.size / 1048576).toFixed(1) + " MB)";
-        fileInfo.style.display = "flex";
-        fileInfo.innerHTML = "Selected: <b>" + escapeHtml(f.name) + "</b>";
+        scMode.textContent = "READY";
+        readout.textContent = f.name.replace(/\.[^.]+$/, "").slice(0, 18);
+        statusEl.textContent = "LOADED";
+        fileInfo.textContent = (f.size / 1048576).toFixed(1) + " MB";
+        upMain.textContent = "File loaded";
+        upSub.textContent = f.name.toUpperCase().slice(0, 34);
+        fileInfoOut.style.display = "block";
+        fileInfoOut.textContent = "TAP MP3 TO START CONVERSION";
+        scopeData = []; clearMeter(); drawScope([]);
+        recdot.classList.remove("done");
       }
-
-      function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
 
       convertBtn.addEventListener("click", async () => {
         if (!currentFile) return;
         if (typeof lamejs === "undefined") {
           document.getElementById("dlnote").style.display = "block";
-          statusEl.textContent = "MP3 encoder could not be loaded in this preview. Download the HTML file and open it locally.";
-          statusEl.className = "err";
+          readout.textContent = "NO ENCODER";
+          statusEl.textContent = "PREVIEW BLOCKED CDN";
           return;
         }
-        convertBtn.disabled = true;
-        statusEl.textContent = "Decoding audio from video...";
-        statusEl.className = "";
-        barWrap.style.display = "block";
+        convertBtn.disabled = true; convertBtn.classList.add("active-state");
+        recdot.classList.remove("done");
+        recdot.classList.add("on");
+        scMode.textContent = "DECODE";
+        statusEl.textContent = "READING AUDIO STREAM";
         let left, right, sampleRate;
         try {
           const buf = await currentFile.arrayBuffer();
@@ -131,27 +264,28 @@
           right = channels > 1 ? audio.getChannelData(1) : left;
           ctx.close();
         } catch (err) {
-          statusEl.textContent = "Fast decode not supported for this codec. Switching to playback-capture mode (runs in real time; you will not hear anything)...";
-          statusEl.className = "warn";
+          scMode.textContent = "CAPTURE";
+          readout.textContent = "00:00";
+          statusEl.textContent = "CODEC UNSUPPORTED - REALTIME CAPTURE";
           try {
-            const cap = await captureViaElement(currentFile);
+            const cap = await captureViaElement(currentFile, left2 => { /* progress via scope */ });
             left = cap.left; right = cap.right; sampleRate = cap.sampleRate;
           } catch (err2) {
-            statusEl.textContent = "Could not decode this file. The browser cannot play its video or audio codec either. Try re-saving the clip as MP4/H.264. (" + err2.message + ")";
-            statusEl.className = "err";
-            barWrap.style.display = "none";
-            convertBtn.disabled = false;
+            statusEl.textContent = "CANNOT DECODE. RE-SAVE AS MP4/H.264 (" + err2.message + ")";
+            readout.textContent = "ERROR";
+            recdot.classList.remove("on");
+            convertBtn.disabled = false; convertBtn.classList.remove("active-state");
             return;
           }
         }
         try {
           await encodeAndSave(left, right, sampleRate);
         } catch (err3) {
-          statusEl.textContent = "Encoding failed: " + err3.message;
-          statusEl.className = "err";
+          statusEl.textContent = "ENCODING FAILED: " + err3.message;
+          readout.textContent = "ERROR";
         }
-        barWrap.style.display = "none";
-        convertBtn.disabled = false;
+        recdot.classList.remove("on");
+        convertBtn.disabled = false; convertBtn.classList.remove("active-state");
       });
 
       async function captureViaElement(file) {
@@ -167,16 +301,21 @@
               await ctx.resume();
               const sr = ctx.sampleRate;
               const src = ctx.createMediaElementSource(v);
-              const proc = ctx.createScriptProcessor(4096, 2, 2);
+              const proc = ctx.createScriptProcessor(2048, 2, 2);
               const sink = ctx.createGain(); sink.gain.value = 0;
               src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
               const chunksL = [], chunksR = [];
               proc.onaudioprocess = e => {
-                chunksL.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+                const d = e.inputBuffer.getChannelData(0);
+                let sum = 0; for (let i = 0; i < d.length; i += 8) sum += d[i] * d[i];
+                pushScope(Math.sqrt(sum / (d.length / 8)) * 4);
+                chunksL.push(new Float32Array(d));
                 chunksR.push(new Float32Array(e.inputBuffer.getChannelData(Math.min(1, e.inputBuffer.numberOfChannels - 1))));
-                const pct = v.duration && isFinite(v.duration) ? Math.round((v.currentTime / v.duration) * 100) : 0;
-                bar.style.width = pct + "%";
-                statusEl.textContent = "Capturing audio (real time)... " + pct + "%";
+                const t = v.currentTime;
+                readout.textContent = fmtTime(t);
+                const prog = (v.duration && isFinite(v.duration)) ? (t / v.duration) : 0;
+                setMeter(prog * 100);
+                statusEl.textContent = "CAPTURING REALTIME " + (prog ? Math.round(prog * 100) + "%" : "");
               };
               v.onended = () => {
                 setTimeout(async () => {
@@ -200,18 +339,26 @@
 
       async function encodeAndSave(left, right, sampleRate) {
         const channels = (right === left) ? 1 : 2;
-        const kbps = parseInt(document.getElementById("bitrate").value, 10);
         const enc = new lamejs.Mp3Encoder(channels, sampleRate, kbps);
         const blockSize = 1152, mp3Data = [];
+        scMode.textContent = "ENCODE";
+        scopeData = [];
+        const totalBlocks = Math.ceil(left.length / blockSize);
         for (let i = 0; i < left.length; i += blockSize) {
           const l = floatTo16(left.subarray(i, i + blockSize));
           const r = floatTo16(right.subarray(i, i + blockSize));
           const buf2 = channels === 2 ? enc.encodeBuffer(l, r) : enc.encodeBuffer(l);
           if (buf2.length > 0) mp3Data.push(new Int8Array(buf2));
-          const pct = Math.round((Math.min(i + blockSize, left.length) / left.length) * 100);
-          bar.style.width = pct + "%";
-          statusEl.textContent = "Encoding MP3... " + pct + "%";
-          if (i % (blockSize * 200) === 0) await new Promise(r => setTimeout(r));
+          const pct = Math.min(i + blockSize, left.length) / left.length;
+          if ((i / blockSize) % 24 === 0) {
+            let amp = 0;
+            for (let j = i; j < Math.min(i + blockSize * 24, left.length); j += 40) amp = Math.max(amp, Math.abs(left[j]));
+            setMeter(pct * 100);
+            pushScope(amp);
+            readout.textContent = Math.round(pct * 100) + "%";
+            statusEl.textContent = "ENCODING MP3 " + kbps + " KBPS";
+            await new Promise(r => setTimeout(r));
+          }
         }
         const end = enc.flush();
         if (end.length > 0) mp3Data.push(new Int8Array(end));
@@ -220,13 +367,16 @@
         const a = document.createElement("a");
         a.href = url;
         a.download = currentFile.name.replace(/\.[^.]+$/, "") + ".mp3";
-        statusEl.innerHTML = "";
-        statusEl.className = "ok";
-        statusEl.appendChild(document.createTextNode("Done. MP3 size: " + (blob.size / 1048576).toFixed(1) + " MB. "));
-        a.textContent = "Save " + a.download;
-        a.style.color = "#7dd3fc";
-        a.style.fontWeight = "600";
-        statusEl.appendChild(a);
+        setMeter(100);
+        recdot.classList.remove("on");
+        recdot.classList.add("done");
+        scMode.textContent = "COMPLETE";
+        readout.textContent = "MP3 READY";
+        statusEl.textContent = (blob.size / 1048576).toFixed(1) + " MB";
+        fileInfo.innerHTML = "";
+        fileInfo.appendChild(a);
+        a.textContent = "DOWNLOAD MP3";
+        a.style.color = "#7fb7ff";
         a.addEventListener("click", () => setTimeout(() => URL.revokeObjectURL(url), 30000));
       }
 
@@ -238,6 +388,8 @@
         }
         return out;
       }
+
+      fitCanvas();
     </script>
   </body>
 </html>
